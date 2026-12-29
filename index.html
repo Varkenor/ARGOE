@@ -1,0 +1,1367 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ECHO_RELAY // ТЕРМИНАЛ v5</title>
+  <style>
+    :root {
+      --bg: #060906;
+      --bg-panel: #0a100a;
+      --bg-elev: #0e160e;
+      --green: #39ff88;
+      --green-dim: #1d8a4b;
+      --green-soft: rgba(57, 255, 136, 0.10);
+      --green-glow: rgba(57, 255, 136, 0.28);
+      --amber: #ffb020;
+      --amber-soft: rgba(255, 176, 32, 0.12);
+      --red: #ff4b4b;
+      --red-soft: rgba(255, 75, 75, 0.12);
+      --muted: #5c7c66;
+      --border: #1c3a25;
+      --border-strong: #2d6a40;
+      --font-mono: ui-monospace, "SFMono-Regular", Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html {
+      scroll-behavior: smooth;
+      background-color: var(--bg);
+    }
+
+    body {
+      background-color: var(--bg);
+      color: var(--green);
+      font-family: var(--font-mono);
+      font-size: 14px;
+      line-height: 1.55;
+      min-height: 100vh;
+      position: relative;
+      overflow-x: hidden;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* CSS CRT scanlines */
+    body::before {
+      content: "";
+      position: fixed;
+      inset: 0;
+      background: repeating-linear-gradient(
+        to bottom,
+        rgba(0, 0, 0, 0) 0px,
+        rgba(0, 0, 0, 0) 2px,
+        rgba(0, 0, 0, 0.24) 3px,
+        rgba(0, 0, 0, 0.24) 4px
+      );
+      pointer-events: none;
+      z-index: 999;
+    }
+
+    body::after {
+      content: "";
+      position: fixed;
+      inset: 0;
+      background: radial-gradient(
+        ellipse at center,
+        rgba(57, 255, 136, 0.03) 0%,
+        rgba(6, 9, 6, 0.18) 65%,
+        rgba(0, 0, 0, 0.65) 100%
+      );
+      pointer-events: none;
+      z-index: 998;
+    }
+
+    .terminal-shell {
+      max-width: 920px;
+      margin: 0 auto;
+      padding: 20px 16px 48px;
+      position: relative;
+      z-index: 1;
+    }
+
+    /* Header */
+    .term-header {
+      border: 1px solid var(--border-strong);
+      background: var(--bg-panel);
+      padding: 16px 18px;
+      margin-bottom: 16px;
+      box-shadow: 0 0 24px rgba(57, 255, 136, 0.06);
+    }
+
+    .term-header-top {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      border-bottom: 1px dashed var(--border);
+      padding-bottom: 10px;
+      margin-bottom: 12px;
+    }
+
+    .brand {
+      font-size: 18px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-shadow: 0 0 10px var(--green-glow);
+    }
+
+    .signal-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+      color: var(--amber);
+      border: 1px solid rgba(255, 176, 32, 0.4);
+      background: var(--amber-soft);
+      padding: 3px 9px;
+      letter-spacing: 0.06em;
+    }
+
+    .signal-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--amber);
+      box-shadow: 0 0 8px var(--amber);
+      animation: pulse 1.8s infinite ease-in-out;
+    }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.25; }
+    }
+
+    .term-meta {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+      gap: 8px 16px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .term-meta span strong {
+      color: var(--green);
+      font-weight: 600;
+    }
+
+    .progress-wrap {
+      margin-top: 12px;
+    }
+
+    .progress-label {
+      display: flex;
+      justify-content: space-between;
+      font-size: 12px;
+      margin-bottom: 5px;
+      color: var(--muted);
+    }
+
+    .progress-label strong {
+      color: var(--green);
+    }
+
+    .progress-track {
+      height: 6px;
+      background: #0d190f;
+      border: 1px solid var(--border);
+      overflow: hidden;
+    }
+
+    .progress-fill {
+      height: 100%;
+      width: 14.28%;
+      background: var(--green);
+      box-shadow: 0 0 10px var(--green-glow);
+      transition: width 0.35s ease;
+    }
+
+    /* Navigation */
+    .stage-nav {
+      display: grid;
+      grid-template-columns: repeat(7, minmax(0, 1fr));
+      gap: 6px;
+      margin-bottom: 18px;
+    }
+
+    @media (max-width: 720px) {
+      .stage-nav {
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+      }
+    }
+
+    @media (max-width: 440px) {
+      .stage-nav {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+    }
+
+    .nav-btn {
+      font-family: var(--font-mono);
+      background: var(--bg-panel);
+      border: 1px solid var(--border);
+      color: var(--muted);
+      padding: 8px 6px;
+      text-align: left;
+      cursor: pointer;
+      transition: border-color 0.2s, background 0.2s, color 0.2s;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+
+    .nav-btn:hover:not(:disabled) {
+      border-color: var(--green);
+      background: var(--green-soft);
+    }
+
+    .nav-btn .nav-title {
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+    }
+
+    .nav-btn .nav-status {
+      font-size: 11px;
+      letter-spacing: 0.02em;
+    }
+
+    .nav-btn.status-done {
+      border-color: var(--green-dim);
+      color: var(--green);
+    }
+
+    .nav-btn.status-done .nav-status {
+      color: var(--green);
+    }
+
+    .nav-btn.status-active {
+      border-color: var(--amber);
+      background: var(--amber-soft);
+      color: var(--amber);
+      box-shadow: 0 0 12px rgba(255, 176, 32, 0.14);
+    }
+
+    .nav-btn.status-active .nav-status {
+      color: var(--amber);
+    }
+
+    .nav-btn.status-locked {
+      border-color: #19261d;
+      color: #46604e;
+      cursor: not-allowed;
+    }
+
+    .nav-btn.status-locked .nav-status {
+      color: var(--muted);
+    }
+
+    /* Stage cards */
+    .stage-list {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .stage-card {
+      border: 1px solid var(--border);
+      background: var(--bg-panel);
+      transition: border-color 0.25s ease, box-shadow 0.25s ease;
+    }
+
+    .stage-card.state-done {
+      border-color: var(--green-dim);
+    }
+
+    .stage-card.state-active {
+      border-color: var(--amber);
+      box-shadow: 0 0 18px rgba(255, 176, 32, 0.09);
+    }
+
+    .stage-card.state-locked {
+      border-style: dashed;
+      border-color: #1d2f22;
+      background: #080c08;
+    }
+
+    .stage-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      padding: 12px 16px;
+      background: var(--bg-elev);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .stage-card.state-active .stage-head {
+      border-bottom-color: rgba(255, 176, 32, 0.35);
+    }
+
+    .stage-card.state-locked .stage-head {
+      border-bottom-color: #16241a;
+      background: #090e09;
+    }
+
+    .stage-label {
+      font-size: 14px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+    }
+
+    .stage-card.state-locked .stage-label {
+      color: var(--muted);
+    }
+
+    .status-badge {
+      font-size: 11px;
+      padding: 2px 8px;
+      border: 1px solid currentColor;
+      letter-spacing: 0.04em;
+      white-space: nowrap;
+    }
+
+    .status-badge.done {
+      color: var(--green);
+      background: var(--green-soft);
+    }
+
+    .status-badge.active {
+      color: var(--amber);
+      background: var(--amber-soft);
+    }
+
+    .status-badge.locked {
+      color: var(--muted);
+      background: rgba(92, 124, 102, 0.08);
+    }
+
+    .stage-body {
+      padding: 16px;
+    }
+
+    .locked-placeholder {
+      color: var(--muted);
+      font-size: 13px;
+      padding: 6px 2px;
+      letter-spacing: 0.03em;
+    }
+
+    .log-block {
+      background: #050805;
+      border: 1px solid var(--border);
+      border-left: 3px solid var(--green-dim);
+      padding: 12px 14px;
+      margin: 10px 0 14px;
+      font-size: 13px;
+      line-height: 1.65;
+      color: #c8f7d9;
+      overflow-wrap: anywhere;
+    }
+
+    .log-block.amber {
+      border-left-color: var(--amber);
+      color: #f6e3be;
+    }
+
+    .log-block.red {
+      border-left-color: var(--red);
+      color: #ffcaca;
+    }
+
+    .log-header {
+      color: var(--muted);
+      font-size: 11px;
+      letter-spacing: 0.08em;
+      margin-bottom: 6px;
+      display: block;
+    }
+
+    /* Highlighted tokens */
+    .ench-word {
+color: inherit;
+background: none;
+border: none;
+text-shadow: none;
+    }
+
+    .blank-slots {
+      display: inline-block;
+      margin-top: 8px;
+      padding: 4px 10px;
+      border: 1px dashed rgba(255, 176, 32, 0.55);
+      color: var(--amber);
+      letter-spacing: 0.2em;
+      font-weight: 700;
+      background: rgba(255, 176, 32, 0.07);
+    }
+
+    /* Cipher frame */
+    .cipher-box {
+      background: #040704;
+      border: 1px solid var(--border-strong);
+      padding: 14px;
+      margin: 12px 0;
+      color: var(--amber);
+      font-size: 14px;
+      line-height: 1.7;
+      letter-spacing: 0.03em;
+      overflow-wrap: anywhere;
+      user-select: all;
+    }
+
+    .hint-line {
+      font-size: 12px;
+      color: var(--muted);
+      margin: 8px 0 14px;
+      letter-spacing: 0.04em;
+    }
+
+    .hint-line span {
+      color: var(--green);
+    }
+
+    /* Coords panel */
+    .coords-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+      margin: 12px 0 14px;
+      padding: 12px 14px;
+      border: 1px solid var(--border-strong);
+      background: #040704;
+    }
+
+    .coords-value {
+      font-size: 16px;
+      font-weight: 700;
+      color: var(--amber);
+      letter-spacing: 0.08em;
+      flex: 1 1 220px;
+    }
+
+    /* Inputs */
+    .input-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 12px;
+    }
+
+    .term-input {
+      flex: 1 1 240px;
+      min-width: 0;
+      font-family: var(--font-mono);
+      font-size: 14px;
+      color: var(--green);
+      background: #040704;
+      border: 1px solid var(--border-strong);
+      padding: 10px 12px;
+      outline: none;
+      transition: border-color 0.2s, box-shadow 0.2s;
+    }
+
+    .term-input::placeholder {
+      color: #466350;
+    }
+
+    .term-input:focus {
+      border-color: var(--green);
+      box-shadow: 0 0 12px rgba(57, 255, 136, 0.22);
+    }
+
+    .term-btn {
+      font-family: var(--font-mono);
+      font-size: 13px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      padding: 10px 16px;
+      cursor: pointer;
+      background: var(--green-soft);
+      color: var(--green);
+      border: 1px solid var(--green);
+      transition: background 0.18s, color 0.18s, box-shadow 0.18s;
+      white-space: nowrap;
+      text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+    }
+
+    .term-btn:hover {
+      background: var(--green);
+      color: var(--bg);
+      box-shadow: 0 0 14px var(--green-glow);
+    }
+
+    .term-btn.amber {
+      color: var(--amber);
+      border-color: var(--amber);
+      background: var(--amber-soft);
+    }
+
+    .term-btn.amber:hover {
+      background: var(--amber);
+      color: var(--bg);
+      box-shadow: 0 0 14px rgba(255, 176, 32, 0.35);
+    }
+
+    .term-btn.danger {
+      color: var(--red);
+      border-color: rgba(255, 75, 75, 0.55);
+      background: var(--red-soft);
+    }
+
+    .term-btn.danger:hover {
+      background: var(--red);
+      color: var(--bg);
+      box-shadow: 0 0 14px rgba(255, 75, 75, 0.3);
+    }
+
+    .term-btn.small {
+      padding: 7px 12px;
+      font-size: 12px;
+    }
+
+    .feedback {
+      margin-top: 10px;
+      font-size: 13px;
+      min-height: 20px;
+      padding: 6px 10px;
+      border-left: 2px solid transparent;
+      display: none;
+    }
+
+    .feedback.show {
+      display: block;
+    }
+
+    .feedback.ok {
+      color: var(--green);
+      background: var(--green-soft);
+      border-left-color: var(--green);
+    }
+
+    .feedback.err {
+      color: var(--red);
+      background: var(--red-soft);
+      border-left-color: var(--red);
+    }
+
+    .solved-note {
+      margin-top: 12px;
+      padding: 8px 12px;
+      font-size: 12px;
+      color: var(--green);
+      border: 1px dashed var(--green-dim);
+      background: rgba(57, 255, 136, 0.05);
+    }
+
+    .audio-row {
+      margin: 12px 0;
+    }
+
+    /* Finale */
+    .finale-box {
+      border: 1px solid var(--green);
+      background: linear-gradient(180deg, rgba(57, 255, 136, 0.08), rgba(6, 9, 6, 0.9));
+      padding: 18px;
+      margin-top: 6px;
+      box-shadow: 0 0 28px rgba(57, 255, 136, 0.12);
+    }
+
+    .finale-title {
+      font-size: 18px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      color: var(--green);
+      text-shadow: 0 0 12px var(--green-glow);
+      margin-bottom: 10px;
+    }
+
+    .reward-card {
+      border: 1px solid var(--amber);
+      background: var(--amber-soft);
+      padding: 12px 14px;
+      margin: 14px 0;
+      color: #ffe3a8;
+    }
+
+    .reward-card strong {
+      color: var(--amber);
+    }
+
+    .token-box {
+      background: #040704;
+      border: 1px solid var(--border-strong);
+      padding: 12px 14px;
+      margin: 14px 0;
+      font-size: 13px;
+      display: grid;
+      gap: 6px;
+    }
+
+    .token-line {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 6px;
+    }
+
+    .token-line span.k {
+      color: var(--muted);
+    }
+
+    .token-line span.v {
+      color: var(--amber);
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      word-break: break-all;
+    }
+
+    /* Footer */
+    .term-footer {
+      margin-top: 26px;
+      padding-top: 14px;
+      border-top: 1px dashed var(--border);
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .reset-group {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .reset-confirm-text {
+      color: var(--amber);
+      font-size: 12px;
+    }
+
+    .hidden {
+      display: none !important;
+    }
+
+    p + p {
+      margin-top: 8px;
+    }
+  </style>
+</head>
+<body>
+  <div class="terminal-shell">
+    <header class="term-header">
+      <div class="term-header-top">
+        <div class="brand">ECHO_RELAY // ТЕРМИНАЛ v5</div>
+        <div class="signal-pill">
+          <span class="signal-dot" aria-hidden="true"></span>
+          <span id="relay-state-label">КАНАЛ АКТИВЕН</span>
+        </div>
+      </div>
+      <div class="term-meta">
+        <span>УЗЕЛ: <strong>SECTOR-07 / RELAY-5</strong></span>
+        <span>ДОПУСК: <strong id="meta-open-range">ЭТАПЫ 1–2</strong></span>
+        <span>ВРЕМЯ (ЛОКАЛ.): <strong id="live-clock">--:--:--</strong></span>
+      </div>
+      <div class="progress-wrap">
+        <div class="progress-label">
+          <span>ПРОГРЕСС РАСШИФРОВКИ</span>
+          <strong id="progress-text">1 / 7</strong>
+        </div>
+        <div class="progress-track">
+          <div class="progress-fill" id="progress-fill"></div>
+        </div>
+      </div>
+    </header>
+
+    <nav class="stage-nav" aria-label="Навигация по этапам">
+      <button type="button" class="nav-btn status-done" data-nav-stage="1">
+        <span class="nav-title">ЭТАП 1</span>
+        <span class="nav-status" data-nav-status="1">пройден</span>
+      </button>
+      <button type="button" class="nav-btn status-active" data-nav-stage="2">
+        <span class="nav-title">ЭТАП 2</span>
+        <span class="nav-status" data-nav-status="2">активен</span>
+      </button>
+      <button type="button" class="nav-btn status-locked" data-nav-stage="3" disabled>
+        <span class="nav-title">ЭТАП 3</span>
+        <span class="nav-status" data-nav-status="3">недоступен</span>
+      </button>
+      <button type="button" class="nav-btn status-locked" data-nav-stage="4" disabled>
+        <span class="nav-title">ЭТАП 4</span>
+        <span class="nav-status" data-nav-status="4">недоступен</span>
+      </button>
+      <button type="button" class="nav-btn status-locked" data-nav-stage="5" disabled>
+        <span class="nav-title">ЭТАП 5</span>
+        <span class="nav-status" data-nav-status="5">недоступен</span>
+      </button>
+      <button type="button" class="nav-btn status-locked" data-nav-stage="6" disabled>
+        <span class="nav-title">ЭТАП 6</span>
+        <span class="nav-status" data-nav-status="6">недоступен</span>
+      </button>
+      <button type="button" class="nav-btn status-locked" data-nav-stage="7" disabled>
+        <span class="nav-title">ЭТАП 7</span>
+        <span class="nav-status" data-nav-status="7">недоступен</span>
+      </button>
+    </nav>
+
+    <main class="stage-list">
+      <!-- ЭТАП 1 -->
+      <section class="stage-card state-done" id="stage-card-1" data-stage="1">
+        <div class="stage-head">
+          <span class="stage-label">ЭТАП 1</span>
+          <span class="status-badge done" id="status-badge-1">пройден</span>
+        </div>
+        <div class="stage-body">
+          <div class="log-block">
+            <span class="log-header">[ЖУРНАЛ ОФФЛАЙН-УЗЛА // ПОДТВЕРЖДЕНО]</span>
+            Первичная синхронизация выполнена вне сети. Контрольная сумма принята оператором ECHO_RELAY. Дальнейшие сегменты передаются последовательно по мере активации канала.
+          </div>
+          <div class="solved-note">[СТАТУС] Этап 1 отмечен как пройден. Переход к следующему активному узлу открыт.</div>
+        </div>
+      </section>
+
+      <!-- ЭТАП 2 -->
+      <section class="stage-card state-active" id="stage-card-2" data-stage="2">
+        <div class="stage-head">
+          <span class="stage-label">ЭТАП 2</span>
+          <span class="status-badge active" id="status-badge-2">активен</span>
+        </div>
+        <div class="stage-body" id="stage-content-2">
+          <p>Входной шлюз терминала заблокирован. Введите числовую последовательность доступа, полученную на предыдущем шаге.</p>
+          <div class="log-block">
+            <span class="log-header">[ШЛЮЗ ДОСТУПА // ТРЕБУЕТСЯ КЛЮЧ]</span>
+            Формат: цифры через дефис или слитно. Пробелы, дефисы и точки при проверке игнорируются.
+          </div>
+          <form class="stage-form" data-form-stage="2" autocomplete="off">
+            <div class="input-row">
+              <input type="text" class="term-input" id="input-stage-2" placeholder="Введите код доступа..." inputmode="numeric">
+              <button type="submit" class="term-btn">ПРОВЕРИТЬ</button>
+            </div>
+            <div class="feedback" id="feedback-stage-2"></div>
+          </form>
+          <div class="solved-note hidden" id="solved-note-2">[СТАТУС] Шлюз доступа открыт. Последовательность подтверждена.</div>
+        </div>
+        <div class="stage-body locked-placeholder hidden" id="stage-locked-2">
+          [ЭТАП 2 · недоступен — ожидает сигнала оператора]
+        </div>
+      </section>
+
+      <!-- ЭТАП 3 -->
+      <section class="stage-card state-locked" id="stage-card-3" data-stage="3">
+        <div class="stage-head">
+          <span class="stage-label">ЭТАП 3</span>
+          <span class="status-badge locked" id="status-badge-3">недоступен</span>
+        </div>
+        <div class="stage-body hidden" id="stage-content-3">
+          <p>Зафиксирован сбой контура и наложение чужого сигнала в журнале ретрансляции. Восстановите недостающее слово в конце перехваченной фразы.</p>
+          <div class="log-block amber">
+            <span class="log-header">[ПЕРЕХВАТ // КАСКАДНЫЙ РЕЗОНАНС + ПОМЕХА]</span>
+            &gt;&gt; [04:17:02] Вспышка в тестовой камере C-33. <span class="ench-word">Пока</span> стабилизаторы удерживали дугу, датчики зафиксировали вторичную фазу.<br>
+            &gt;&gt; [04:17:05] Внутренняя <span class="ench-word">республика</span> контуров теряет связь. Внешний голос <span class="ench-word">поедает</span> телеметрию и подменяет <span class="ench-word">себя</span> в заголовках пакетов.<br>
+            &gt;&gt; [04:17:09] Запрос к ядру: «Чья это зона?» Отклик из шума: <span class="ench-word">наша</span> воля, наша <span class="ench-word">империя</span>, <span class="ench-word">наш</span> рубеж».<br>
+            &gt;&gt; [04:17:14] Вторичный импульс из глубины архива: «<span class="ench-word">Легион</span> строит линию, он <span class="ench-word">будет</span> здесь, чтобы <span class="ench-word">жить</span> <span class="ench-word">под</span> его <span class="ench-word">началом</span>...»<br>
+            &gt;&gt; [04:17:18] [ПОТЕРЯ СИГНАЛА] Последний фрагмент искажён:<br>
+            <span class="blank-slots">_ _ _ _ _ _</span>
+          </div>
+          <form class="stage-form" data-form-stage="3" autocomplete="off">
+            <div class="input-row">
+              <input type="text" class="term-input" id="input-stage-3" placeholder="Введите недостающее слово...">
+              <button type="submit" class="term-btn">ПРОВЕРИТЬ</button>
+            </div>
+            <div class="feedback" id="feedback-stage-3"></div>
+          </form>
+          <div class="solved-note hidden" id="solved-note-3">[СТАТУС] Фраза восстановлена. Защищённый пакет Этапа 4 подготовлен.</div>
+        </div>
+        <div class="stage-body locked-placeholder" id="stage-locked-3">
+          [ЭТАП 3 · недоступен — ожидает сигнала оператора]
+        </div>
+      </section>
+
+      <!-- ЭТАП 4 -->
+      <section class="stage-card state-locked" id="stage-card-4" data-stage="4">
+        <div class="stage-head">
+          <span class="stage-label">ЭТАП 4</span>
+          <span class="status-badge locked" id="status-badge-4">недоступен</span>
+        </div>
+        <div class="stage-body hidden" id="stage-content-4">
+          <p>Перехвачен зашифрованный текст на 33-буквенном русском алфавите (включая «ё»). Расшифруйте сообщение и введите кодовую фразу.</p>
+          <div class="cipher-box">Рфукь жсонфр, уф щ уёч фчшёсочв укнёзкцюлуубк йксё. Гшф ъоуоюуёе экцшё, ук цёнфэёцщпшк ткуе. Рфйфзёе ъцёнё - Фжсозофу</div>
+          <div class="hint-line"><span>[Ожидание ввода]</span></div>
+          <form class="stage-form" data-form-stage="4" autocomplete="off">
+            <div class="input-row">
+              <input type="text" class="term-input" id="input-stage-4" placeholder="Введите кодовую фразу...">
+              <button type="submit" class="term-btn">ПРОВЕРИТЬ</button>
+            </div>
+            <div class="feedback" id="feedback-stage-4"></div>
+          </form>
+          <div class="solved-note hidden" id="solved-note-4">[СТАТУС] Кодовая фраза расшифрована. Канал к следующему узлу открыт.</div>
+        </div>
+        <div class="stage-body locked-placeholder" id="stage-locked-4">
+          [ЭТАП 4 · недоступен — ожидает сигнала оператора]
+        </div>
+      </section>
+
+      <!-- ЭТАП 5 -->
+      <section class="stage-card state-locked" id="stage-card-5" data-stage="5">
+        <div class="stage-head">
+          <span class="stage-label">ЭТАП 5</span>
+          <span class="status-badge locked" id="status-badge-5">недоступен</span>
+        </div>
+        <div class="stage-body hidden" id="stage-content-5">
+          <p>Внешний мост зафиксирован. В сигнале снова слышно эхо — архив хранит название области за гранью обычных реальностей.</p>
+          <div class="log-block red">
+            <span class="log-header">[МОСТ ПЕРЕДАЧИ // ВНЕШНИЙ АРХИВ]</span>
+            Источник не принадлежит известным частотам. В перехвате повторяются образы зелёных чернил. Укажите название места, куда ведёт мост.
+          </div>
+          <div class="audio-row hidden" id="stage5-audio-wrap">
+            <a id="stage5-audio-link" class="term-btn amber small" href="#" download>СКАЧАТЬ АУДИОСИГНАЛ</a>
+          </div>
+          <form class="stage-form" data-form-stage="5" autocomplete="off">
+            <div class="input-row">
+              <input type="text" class="term-input" id="input-stage-5" placeholder="Введите название...">
+              <button type="submit" class="term-btn">ПРОВЕРИТЬ</button>
+            </div>
+            <div class="feedback" id="feedback-stage-5"></div>
+          </form>
+          <div class="solved-note hidden" id="solved-note-5">[СТАТУС] Координатный шлюз разблокирован. Переход к Этапу 6 доступен.</div>
+        </div>
+        <div class="stage-body locked-placeholder" id="stage-locked-5">
+          [ЭТАП 5 · недоступен — ожидает сигнала оператора]
+        </div>
+      </section>
+
+      <!-- ЭТАП 6 -->
+      <section class="stage-card state-locked" id="stage-card-6" data-stage="6">
+        <div class="stage-head">
+          <span class="stage-label">ЭТАП 6</span>
+          <span class="status-badge locked" id="status-badge-6">недоступен</span>
+        </div>
+        <div class="stage-body hidden" id="stage-content-6">
+          <p>Терминал восстановил фрагмент координат. Найдите нужную точку в Minecraft и введите финальный код, обнаруженный на месте.</p>
+          <div class="coords-row">
+            <div class="coords-value" id="final-coords-display">X: 7__ | Y: 64 | Z: 6__</div>
+            <button type="button" class="term-btn amber small" id="copy-coords-btn">КОПИРОВАТЬ</button>
+          </div>
+          <form class="stage-form" data-form-stage="6" autocomplete="off">
+            <div class="input-row">
+              <input type="text" class="term-input" id="input-stage-6" placeholder="Введите финальный код из Minecraft...">
+              <button type="submit" class="term-btn">ПОДТВЕРДИТЬ</button>
+            </div>
+            <div class="feedback" id="feedback-stage-6"></div>
+          </form>
+          <div class="solved-note hidden" id="solved-note-6">[СТАТУС] Финальный код принят. Протокол завершения разблокирован.</div>
+        </div>
+        <div class="stage-body locked-placeholder" id="stage-locked-6">
+          [ЭТАП 6 · недоступен — ожидает сигнала оператора]
+        </div>
+      </section>
+
+      <!-- ЭТАП 7 -->
+      <section class="stage-card state-locked" id="stage-card-7" data-stage="7">
+        <div class="stage-head">
+          <span class="stage-label">ЭТАП 7</span>
+          <span class="status-badge locked" id="status-badge-7">недоступен</span>
+        </div>
+        <div class="stage-body hidden" id="stage-content-7">
+          <div class="finale-box">
+            <div class="finale-title">СИГНАЛ ПРИНЯТ // ЦЕПОЧКА ЗАВЕРШЕНА</div>
+            <p>Все сегменты ECHO_RELAY расшифрованы. Вы добрались до финального узла терминала.</p>
+            <div class="reward-card">
+              <strong>НАГРАДА ПЕРВОМУ РЕШИВШЕМУ:</strong> право придумать и закрепить за собой собственную пользовательскую роль на сервере с любым названием.
+            </div>
+            <p>Сделайте скриншот этого блока вместе с меткой времени и токеном сессии и отправьте организатору для подтверждения результата.</p>
+            <div class="token-box">
+              <div class="token-line">
+                <span class="k">ДАТА И ВРЕМЯ ЗАВЕРШЕНИЯ:</span>
+                <span class="v" id="finale-timestamp">--</span>
+              </div>
+              <div class="token-line">
+                <span class="k">ТЕКУЩЕЕ ВРЕМЯ:</span>
+                <span class="v" id="finale-live-time">--</span>
+              </div>
+              <div class="token-line">
+                <span class="k">ТОКЕН СЕССИИ:</span>
+                <span class="v" id="finale-token">--</span>
+              </div>
+            </div>
+            <div class="input-row">
+              <button type="button" class="term-btn amber small" id="copy-token-btn">КОПИРОВАТЬ ПОДТВЕРЖДЕНИЕ</button>
+            </div>
+            <div class="feedback" id="feedback-stage-7"></div>
+          </div>
+        </div>
+        <div class="stage-body locked-placeholder" id="stage-locked-7">
+          [ЭТАП 7 · недоступен — ожидает сигнала оператора]
+        </div>
+      </section>
+    </main>
+
+    <footer class="term-footer">
+      <span>ECHO_RELAY // ТЕРМИНАЛ v5 · ОФФЛАЙН-СБОРКА</span>
+      <div class="reset-group">
+        <span class="reset-confirm-text hidden" id="reset-confirm-label">Сбросить весь прогресс?</span>
+        <button type="button" class="term-btn danger small" id="reset-btn">Сбросить прогресс</button>
+        <button type="button" class="term-btn small hidden" id="reset-cancel-btn">Отмена</button>
+      </div>
+    </footer>
+  </div>
+
+  <script>
+    const CONFIG = {
+    
+      OPEN_UP_TO_STAGE: 2,
+
+      STORAGE_KEY: "echo_relay_terminal_v5_state",
+
+      STAGE5_AUDIO_URL: "",
+
+      FINAL_COORDS: "",
+
+      SECTOR_CHECKSUM: "f018633bb0fae98f",
+
+      NODE_DIGESTS: {
+        2: ["05e46555b548cd13"],
+        3: ["1811b64a887f6661", "1711b4b7d520e381"],
+        4: ["9077f5681eacafe3"],
+        5: ["95707094fa40b522", "db79c8eaa1d9ce83"],
+        6: ["f018633bb0fae98f"]
+      }
+    };
+
+    const RELAY_TABLE = {
+      seedA: 0x811c9dc5,
+      seedB: 0x01000193,
+      mixA: 0x9e3779b9,
+      mixB: 0x85ebca6b
+    };
+
+    function _crc32x(frame) {
+      const s = String(frame || "").trim().toLowerCase();
+      let h1 = RELAY_TABLE.seedA;
+      let h2 = RELAY_TABLE.seedB;
+      for (let i = 0; i < s.length; i++) {
+        const c = s.charCodeAt(i);
+        h1 ^= c;
+        h1 = Math.imul(h1, RELAY_TABLE.seedB) >>> 0;
+        h2 ^= (c + RELAY_TABLE.mixA) >>> 0;
+        h2 = ((h2 << 5) | (h2 >>> 27)) >>> 0;
+        h2 = Math.imul(h2, RELAY_TABLE.mixB) >>> 0;
+      }
+      return h1.toString(16).padStart(8, "0") + h2.toString(16).padStart(8, "0");
+    }
+
+    function normalizeFrame(stageId, raw) {
+      const base = String(raw || "").trim().toLowerCase();
+      if (stageId === 2) {
+        return base.replace(/[\s.\-–—]/g, "");
+      }
+      return base.replace(/\s+/g, " ");
+    }
+
+    function generateSessionToken() {
+      const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+      const seed = String(Date.now()) + "-" + String(Math.random()).slice(2);
+      const sig = _crc32x(seed).toUpperCase();
+      let tail = "";
+      let x = (Date.now() ^ Math.floor(Math.random() * 0xffffffff)) >>> 0;
+      for (let i = 0; i < 6; i++) {
+        x = Math.imul(x ^ (i * 2654435761), RELAY_TABLE.mixB) >>> 0;
+        tail += alphabet[x % alphabet.length];
+      }
+      return "ER5-" + sig.slice(0, 4) + "-" + sig.slice(4, 8) + "-" + tail;
+    }
+
+    function formatDateTime(ts) {
+      const d = new Date(ts);
+      const pad = (n) => String(n).padStart(2, "0");
+      return (
+        d.getFullYear() + "-" +
+        pad(d.getMonth() + 1) + "-" +
+        pad(d.getDate()) + " " +
+        pad(d.getHours()) + ":" +
+        pad(d.getMinutes()) + ":" +
+        pad(d.getSeconds())
+      );
+    }
+
+    function formatTimeOnly(ts) {
+      const d = new Date(ts);
+      const pad = (n) => String(n).padStart(2, "0");
+      return pad(d.getHours()) + ":" + pad(d.getMinutes()) + ":" + pad(d.getSeconds());
+    }
+
+    function defaultState() {
+      return {
+        solved: [1],
+        completedAt: null,
+        sessionToken: generateSessionToken()
+      };
+    }
+
+    function loadState() {
+      try {
+        const raw = window.localStorage.getItem(CONFIG.STORAGE_KEY);
+        if (!raw) return defaultState();
+        const parsed = JSON.parse(raw);
+        if (!parsed || !Array.isArray(parsed.solved)) return defaultState();
+        const solvedSet = new Set([1]);
+        for (const id of parsed.solved) {
+          const n = Number(id);
+          if (n >= 1 && n <= 7) solvedSet.add(n);
+        }
+        return {
+          solved: Array.from(solvedSet).sort((a, b) => a - b),
+          completedAt: typeof parsed.completedAt === "number" ? parsed.completedAt : null,
+          sessionToken: typeof parsed.sessionToken === "string" && parsed.sessionToken.trim()
+            ? parsed.sessionToken
+            : generateSessionToken()
+        };
+      } catch (e) {
+        return defaultState();
+      }
+    }
+
+    function saveState(nextState) {
+      try {
+        window.localStorage.setItem(CONFIG.STORAGE_KEY, JSON.stringify(nextState));
+      } catch (e) {
+        // Storage unavailable
+      }
+    }
+
+    function getOpenLimit() {
+      const val = Number(CONFIG.OPEN_UP_TO_STAGE);
+      if (!Number.isFinite(val)) return 2;
+      return Math.max(2, Math.min(7, Math.floor(val)));
+    }
+
+    let state = loadState();
+    saveState(state);
+
+    function getStageStatus(stageId) {
+      const openLimit = getOpenLimit();
+      const solvedSet = new Set(state.solved);
+
+      if (solvedSet.has(stageId)) {
+        return "пройден";
+      }
+
+      if (stageId > openLimit) {
+        return "недоступен";
+      }
+
+      if (stageId === 7 && solvedSet.has(6)) {
+        return "активен";
+      }
+
+      if (stageId > 1 && solvedSet.has(stageId - 1)) {
+        return "активен";
+      }
+
+      return "недоступен";
+    }
+
+    function showFeedback(stageId, ok, text) {
+      const el = document.getElementById("feedback-stage-" + stageId);
+      if (!el) return;
+      el.textContent = text;
+      el.className = "feedback show " + (ok ? "ok" : "err");
+    }
+
+    function clearFeedback(stageId) {
+      const el = document.getElementById("feedback-stage-" + stageId);
+      if (!el) return;
+      el.textContent = "";
+      el.className = "feedback";
+    }
+
+    function render() {
+      const openLimit = getOpenLimit();
+      const solvedSet = new Set(state.solved);
+
+      const metaRange = document.getElementById("meta-open-range");
+      if (metaRange) {
+        metaRange.textContent = openLimit === 2 ? "ЭТАПЫ 1–2" : "ЭТАПЫ 1–" + openLimit;
+      }
+
+      const solvedCount = solvedSet.size;
+      const progressText = document.getElementById("progress-text");
+      const progressFill = document.getElementById("progress-fill");
+      if (progressText) progressText.textContent = solvedCount + " / 7";
+      if (progressFill) progressFill.style.width = ((solvedCount / 7) * 100).toFixed(2) + "%";
+
+      const coordsDisplay = document.getElementById("final-coords-display");
+      if (coordsDisplay) coordsDisplay.textContent = CONFIG.FINAL_COORDS;
+
+      const audioWrap = document.getElementById("stage5-audio-wrap");
+      const audioLink = document.getElementById("stage5-audio-link");
+      if (audioWrap && audioLink) {
+        const url = String(CONFIG.STAGE5_AUDIO_URL || "").trim();
+        if (url) {
+          audioLink.href = url;
+          audioWrap.classList.remove("hidden");
+        } else {
+          audioWrap.classList.add("hidden");
+        }
+      }
+
+      for (let id = 1; id <= 7; id++) {
+        const status = getStageStatus(id);
+        const card = document.getElementById("stage-card-" + id);
+        const badge = document.getElementById("status-badge-" + id);
+        const navBtn = document.querySelector('[data-nav-stage="' + id + '"]');
+        const navStatus = document.querySelector('[data-nav-status="' + id + '"]');
+
+        const cssKey = status === "пройден" ? "done" : status === "активен" ? "active" : "locked";
+
+        if (card) {
+          card.classList.remove("state-done", "state-active", "state-locked");
+          card.classList.add("state-" + cssKey);
+        }
+
+        if (badge) {
+          badge.textContent = status;
+          badge.className = "status-badge " + cssKey;
+        }
+
+        if (navBtn) {
+          navBtn.classList.remove("status-done", "status-active", "status-locked");
+          navBtn.classList.add("status-" + cssKey);
+          navBtn.disabled = status === "недоступен";
+        }
+
+        if (navStatus) {
+          navStatus.textContent = status;
+        }
+
+        if (id >= 2) {
+          const contentEl = document.getElementById("stage-content-" + id);
+          const lockedEl = document.getElementById("stage-locked-" + id);
+          const solvedNote = document.getElementById("solved-note-" + id);
+          const formEl = document.querySelector('[data-form-stage="' + id + '"]');
+
+          if (status === "недоступен") {
+            if (contentEl) contentEl.classList.add("hidden");
+            if (lockedEl) {
+              lockedEl.textContent = "[ЭТАП " + id + " · недоступен — ожидает сигнала оператора]";
+              lockedEl.classList.remove("hidden");
+            }
+          } else {
+            if (contentEl) contentEl.classList.remove("hidden");
+            if (lockedEl) lockedEl.classList.add("hidden");
+          }
+
+          if (formEl) {
+            if (status === "пройден") {
+              formEl.classList.add("hidden");
+            } else {
+              formEl.classList.remove("hidden");
+            }
+          }
+
+          if (solvedNote) {
+            if (status === "пройден") {
+              solvedNote.classList.remove("hidden");
+            } else {
+              solvedNote.classList.add("hidden");
+            }
+          }
+        }
+      }
+
+      const finaleTs = document.getElementById("finale-timestamp");
+      const finaleTok = document.getElementById("finale-token");
+      if (finaleTs) {
+        finaleTs.textContent = state.completedAt ? formatDateTime(state.completedAt) : formatDateTime(Date.now());
+      }
+      if (finaleTok) {
+        finaleTok.textContent = state.sessionToken;
+      }
+
+      const relayLabel = document.getElementById("relay-state-label");
+      if (relayLabel) {
+        relayLabel.textContent = solvedSet.has(7)
+          ? "ЦЕПОЧКА ЗАВЕРШЕНА"
+          : solvedSet.has(6) && openLimit < 7
+            ? "ОЖИДАНИЕ СИГНАЛА"
+            : "КАНАЛ АКТИВЕН";
+      }
+    }
+
+    function verifyFrame(stageId, rawValue) {
+      const status = getStageStatus(stageId);
+      if (status !== "активен") return;
+
+      const normalized = normalizeFrame(stageId, rawValue);
+      if (!normalized) {
+        showFeedback(stageId, false, "[ОШИБКА] Поле ввода пусто.");
+        return;
+      }
+
+      const bufSig = _crc32x(normalized);
+      const refSigs = stageId === 6
+        ? [String(CONFIG.SECTOR_CHECKSUM || "").trim().toLowerCase()]
+        : (CONFIG.NODE_DIGESTS[stageId] || []);
+
+      if (refSigs.includes(bufSig)) {
+        const solvedSet = new Set(state.solved);
+        solvedSet.add(stageId);
+        if (stageId === 6 && !state.completedAt) {
+          state.completedAt = Date.now();
+        }
+        if (stageId === 6 && getOpenLimit() >= 7) {
+          solvedSet.add(7);
+        }
+        state.solved = Array.from(solvedSet).sort((a, b) => a - b);
+        saveState(state);
+        clearFeedback(stageId);
+        render();
+
+        const nextId = stageId + 1;
+        if (nextId <= 7 && getStageStatus(nextId) !== "недоступен") {
+          const nextCard = document.getElementById("stage-card-" + nextId);
+          if (nextCard) {
+            nextCard.scrollIntoView({ behavior: "smooth", block: "start" });
+          }
+        }
+      } else {
+        showFeedback(stageId, false, "[ОТКАЗ] Неверная последовательность. Проверьте данные и повторите попытку.");
+      }
+    }
+
+    function copyTextToClipboard(text, onDone) {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+        navigator.clipboard.writeText(text).then(onDone).catch(() => fallbackCopy(text, onDone));
+      } else {
+        fallbackCopy(text, onDone);
+      }
+    }
+
+    function fallbackCopy(text, onDone) {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.setAttribute("readonly", "");
+      ta.style.position = "fixed";
+      ta.style.left = "-9999px";
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        document.execCommand("copy");
+        onDone();
+      } catch (e) {
+        // Clipboard unavailable
+      }
+      document.body.removeChild(ta);
+    }
+
+    document.querySelectorAll(".stage-form").forEach((form) => {
+      form.addEventListener("submit", (event) => {
+        event.preventDefault();
+        const stageId = Number(form.getAttribute("data-form-stage"));
+        const input = document.getElementById("input-stage-" + stageId);
+        verifyFrame(stageId, input ? input.value : "");
+      });
+    });
+
+    document.querySelectorAll(".nav-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        if (btn.disabled) return;
+        const stageId = btn.getAttribute("data-nav-stage");
+        const card = document.getElementById("stage-card-" + stageId);
+        if (card) {
+          card.scrollIntoView({ behavior: "smooth", block: "start" });
+        }
+      });
+    });
+
+    const copyCoordsBtn = document.getElementById("copy-coords-btn");
+    if (copyCoordsBtn) {
+      copyCoordsBtn.addEventListener("click", () => {
+        copyTextToClipboard(CONFIG.FINAL_COORDS, () => {
+          const orig = copyCoordsBtn.textContent;
+          copyCoordsBtn.textContent = "СКОПИРОВАНО";
+          setTimeout(() => { copyCoordsBtn.textContent = orig; }, 1600);
+        });
+      });
+    }
+
+    const copyTokenBtn = document.getElementById("copy-token-btn");
+    if (copyTokenBtn) {
+      copyTokenBtn.addEventListener("click", () => {
+        const tsText = state.completedAt ? formatDateTime(state.completedAt) : formatDateTime(Date.now());
+        const payload = "ECHO_RELAY // ТЕРМИНАЛ v5\nЗавершено: " + tsText + "\nТокен сессии: " + state.sessionToken;
+        copyTextToClipboard(payload, () => {
+          showFeedback(7, true, "[СКОПИРОВАНО] Строка подтверждения помещена в буфер обмена.");
+        });
+      });
+    }
+
+    const resetBtn = document.getElementById("reset-btn");
+    const resetConfirmLabel = document.getElementById("reset-confirm-label");
+    const resetCancelBtn = document.getElementById("reset-cancel-btn");
+    let resetArmed = false;
+
+    function setResetArmed(armed) {
+      resetArmed = armed;
+      if (resetConfirmLabel) resetConfirmLabel.classList.toggle("hidden", !armed);
+      if (resetCancelBtn) resetCancelBtn.classList.toggle("hidden", !armed);
+      if (resetBtn) resetBtn.textContent = armed ? "Подтвердить сброс" : "Сбросить прогресс";
+    }
+
+    if (resetBtn) {
+      resetBtn.addEventListener("click", () => {
+        if (!resetArmed) {
+          setResetArmed(true);
+          return;
+        }
+        try {
+          window.localStorage.removeItem(CONFIG.STORAGE_KEY);
+        } catch (e) {
+          // Storage unavailable
+        }
+        state = defaultState();
+        saveState(state);
+        for (let id = 2; id <= 6; id++) {
+          const inp = document.getElementById("input-stage-" + id);
+          if (inp) inp.value = "";
+          clearFeedback(id);
+        }
+        clearFeedback(7);
+        setResetArmed(false);
+        render();
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      });
+    }
+
+    if (resetCancelBtn) {
+      resetCancelBtn.addEventListener("click", () => setResetArmed(false));
+    }
+
+    function updateClock() {
+      const now = Date.now();
+      const clockEl = document.getElementById("live-clock");
+      if (clockEl) clockEl.textContent = formatTimeOnly(now);
+      const finLive = document.getElementById("finale-live-time");
+      if (finLive) finLive.textContent = formatDateTime(now);
+    }
+
+    updateClock();
+    setInterval(updateClock, 1000);
+    render();
+  </script>
+</body>
+</html>
